@@ -71,6 +71,25 @@ CREATE TABLE IF NOT EXISTS 凭证轮 (
   生效时 TEXT NOT NULL,
   说明 TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS 遥测账 (
+  账号 TEXT PRIMARY KEY,
+  设备键 TEXT NOT NULL,
+  通道 TEXT NOT NULL,
+  序号 INTEGER NOT NULL,
+  载荷 TEXT NOT NULL DEFAULT '{}',
+  观测在线 TEXT NOT NULL DEFAULT '',
+  观测对齐 TEXT NOT NULL DEFAULT '',
+  观测期望版 INTEGER NOT NULL DEFAULT 0,
+  观测上报版 INTEGER NOT NULL DEFAULT 0,
+  是否影响在线 INTEGER NOT NULL DEFAULT 0,
+  影子是否变更 INTEGER NOT NULL DEFAULT 0,
+  valid INTEGER NOT NULL DEFAULT 1,
+  来源路由 TEXT NOT NULL DEFAULT '',
+  入账时 TEXT NOT NULL,
+  说明 TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS 遥测账_设备序号 ON 遥测账(设备键, 序号);
+CREATE INDEX IF NOT EXISTS 遥测账_通道 ON 遥测账(通道);
 CREATE TABLE IF NOT EXISTS 空桩 (
   名 TEXT PRIMARY KEY,
   状态 TEXT NOT NULL DEFAULT '空桩'
@@ -86,6 +105,10 @@ def 初始化库() -> None:
     c = 连接()
     c.executescript(建表)
     c.execute("DELETE FROM 空桩")
-    c.executemany("INSERT INTO 空桩(名, 状态) VALUES (?, ?)", [(s, "空桩") for s in STUBS])
+    已落地 = {"遥测旁路"}
+    c.executemany(
+        "INSERT INTO 空桩(名, 状态) VALUES (?, ?)",
+        [(s, "已落地" if s in 已落地 else "空桩") for s in STUBS],
+    )
     c.commit()
     c.close()

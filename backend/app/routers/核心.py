@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import 连接, 预置目录
+from app.modules import 遥测旁路
 from app.seed import 现在
 
 api = APIRouter()
@@ -37,7 +38,8 @@ def 总览():
         "在途指令": c.execute("SELECT COUNT(*) n FROM 指令廊 WHERE 状态='在途'").fetchone()["n"],
         "积压补投": c.execute("SELECT COUNT(*) n FROM 补投条 WHERE 状态='积压'").fetchone()["n"],
         "凭证轮次": c.execute("SELECT COUNT(*) n FROM 凭证轮").fetchone()["n"],
-        "空桩": c.execute("SELECT COUNT(*) n FROM 空桩").fetchone()["n"],
+        "遥测账": c.execute("SELECT COUNT(*) n FROM 遥测账").fetchone()["n"],
+        "空桩": c.execute("SELECT COUNT(*) n FROM 空桩 WHERE 状态='空桩'").fetchone()["n"],
     }
     c.close()
     return out
@@ -375,6 +377,41 @@ def 对影验(设备键: str | None = None):
     return 结果
 
 
+class 遥测入(BaseModel):
+    设备键: str
+    通道: str | None = None
+    载荷: dict = Field(default_factory=dict)
+    序号: int | None = None
+
+
+@api.post("/遥测/入账")
+def 遥测入账(body: 遥测入):
+    try:
+        票 = 遥测旁路.入账(body.设备键, 通道=body.通道, 载荷=body.载荷, 序号=body.序号)
+    except 遥测旁路.遥测冲突 as e:
+        raise HTTPException(409, str(e))
+    except 遥测旁路.遥测忙 as e:
+        raise HTTPException(503, str(e))
+    except 遥测旁路.遥测拒收 as e:
+        raise HTTPException(400, str(e))
+    return 票
+
+
+@api.get("/遥测/账")
+def 遥测账列表(通道: str | None = None, 设备键: str | None = None, limit: int = 200):
+    return 遥测旁路.列账(通道=通道, 设备键=设备键, limit=limit)
+
+
+@api.get("/遥测/总览")
+def 遥测总览():
+    return 遥测旁路.账总览()
+
+
+@api.get("/遥测/通道")
+def 遥测通道表():
+    return 遥测旁路.通道表()
+
+
 @api.post("/演示/入册")
 def 演示入册():
     data = _读预置("预置设备")
@@ -397,6 +434,66 @@ def 演示上报():
 def 演示下发():
     data = _读预置("预置指令")
     return 下发指令(指令入(**data))
+
+
+@api.post("/演示/遥测对照")
+def 演示遥测对照():
+    """离线设备只打遥测 → 在线态与影子不动；再走正式上报 → 才对齐、才上在线。
+
+    返回两侧快照，供入口页与自动化按口径断言。
+    """
+    设备 = _读预置("预置设备")
+    上报 = _读预置("预置上报")
+    写设备(设备入(**设备))
+    键 = 设备["设备键"]
+    写期望(期望入(**_读预置("预置期望")))
+    断线(断线入(设备键=键))
+
+    def 快照():
+        c = 连接()
+        d = c.execute("SELECT * FROM 设备册 WHERE 设备键=?", (键,)).fetchone()
+        影 = c.execute("SELECT * FROM 影子台 WHERE 设备键=?", (键,)).fetchone()
+        c.close()
+        return {
+            "在线": d["在线"],
+            "更新时": d["更新时"],
+            "对齐态": 影["对齐态"],
+            "期望版": 影["期望版"],
+            "上报版": 影["上报版"],
+            "期望载荷": 影["期望载荷"],
+            "上报载荷": 影["上报载荷"],
+            "影子更新时": 影["更新时"],
+        }
+
+    前 = 快照()
+    票 = 遥测旁路.入账(键, 通道="遥测", 载荷={"rssi": -71, "temp_c": 24.5})
+    后 = 快照()
+    上报果 = 写上报(上报入(**上报))
+    终 = 快照()
+
+    return {
+        "ok": True,
+        "遥测票": 票,
+        "旁路前": 前,
+        "旁路后": 后,
+        "正式上报": 上报果,
+        "上报后": 终,
+        "断言": {
+            "遥测未改在线": 前["在线"] == 后["在线"] == "离线",
+            "遥测未改影子": (
+                前["对齐态"] == 后["对齐态"]
+                and 前["期望版"] == 后["期望版"]
+                and 前["上报版"] == 后["上报版"]
+                and 前["期望载荷"] == 后["期望载荷"]
+                and 前["上报载荷"] == 后["上报载荷"]
+                and 前["影子更新时"] == 后["影子更新时"]
+            ),
+            "正式上报才在线": 终["在线"] == "在线",
+            "正式上报才对齐": 终["对齐态"] == "已齐",
+            "通道可区分": 票["通道"] != 遥测旁路.正式上报通道
+            and 票["来源路由"] != "/影子台/上报",
+        },
+    }
 
 
 @api.post("/演示/对影闭环")

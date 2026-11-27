@@ -7,6 +7,7 @@ import 指令廊 from "./pages/指令廊.jsx";
 import 断线补投 from "./pages/断线补投.jsx";
 import 凭证轮 from "./pages/凭证轮.jsx";
 import 对影验 from "./pages/对影验.jsx";
+import 遥测旁路 from "./pages/遥测旁路.jsx";
 
 const 链 = [
   ["/", "入口"],
@@ -16,6 +17,7 @@ const 链 = [
   ["/断线补投", "断线补投"],
   ["/凭证轮", "凭证轮"],
   ["/对影验", "对影验"],
+  ["/遥测旁路", "遥测旁路"],
 ];
 
 export default function App() {
@@ -49,6 +51,7 @@ export default function App() {
           <Route path="/断线补投" element={<断线补投 />} />
           <Route path="/凭证轮" element={<凭证轮 />} />
           <Route path="/对影验" element={<对影验 />} />
+          <Route path="/遥测旁路" element={<遥测旁路 />} />
         </Routes>
       </main>
     </div>
